@@ -55,49 +55,81 @@ def smug_source():
     return im
 
 
+def sparkle_frame(size,index):
+    """Two opaque, hand-contoured sparkles in the original sticker coordinates."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage,QPainter,QPainterPath,QColor,QRadialGradient
+    # Separate inner silhouettes preserve the varying ink width at the tips.
+    cx,cy,w,h=[(84,255,72,102),(469,146,86,129)][index]
+    canvas=QImage(640*4,480*4,QImage.Format_ARGB32_Premultiplied)
+    canvas.fill(Qt.transparent)
+    p=QPainter(canvas)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(4,4)
+    p.translate(cx,cy)
+    p.scale(w/100,h/140)
+    def contour(start,segments):
+        path=QPainterPath()
+        path.moveTo(*start)
+        for segment in segments:path.cubicTo(*segment)
+        path.closeSubpath()
+        return path
+    outer=contour((-1,-70),[
+        (3,-70,4,-49,13,-32),(20,-17,31,-10,48,-3),
+        (52,-1,50,1,46,3),(21,12,10,22,3,65),
+        (2,72,-1,72,-3,65),(-11,26,-18,14,-47,3),
+        (-51,1,-51,-2,-47,-3),(-17,-14,-10,-27,-3,-65),
+        (-2,-69,-2,-70,-1,-70)])
+    inner=contour((-.6,-46),[
+        (6,-19,14,-9,32,-.4),(13,7,5,20,.6,45),
+        (-6,20,-13,9,-32,0),(-15,-7,-7,-19,-.6,-46)])
+    ink=QRadialGradient(0,0,66)
+    ink.setColorAt(0,QColor('#23191e'))
+    ink.setColorAt(.74,QColor('#37272a'))
+    ink.setColorAt(1,QColor('#514042'))
+    cream=QRadialGradient(-5,-7,55)
+    cream.setColorAt(0,QColor('#fffef4'))
+    cream.setColorAt(.56,QColor('#fff9df'))
+    cream.setColorAt(1,QColor('#e4d5b8'))
+    p.fillPath(outer,ink)
+    p.scale(1.08,1.08)
+    p.fillPath(inner,cream)
+    p.end()
+    frame=canvas.scaled(640,480,Qt.IgnoreAspectRatio,Qt.SmoothTransformation).convertToFormat(QImage.Format_RGBA8888)
+    return Image.frombytes('RGBA',(640,480),bytes(frame.constBits())).crop((0,0,*size))
+
 def smug_effects(size):
-    # Preserve the original raster contour, ink width and colors, using the
-    # aligned super-resolution master instead of redrawing stars/cloud paths.
+    # The air jet retains its original raster shading.
     master=Image.open(ASSETS/'restored'/'02-sr.png').convert('RGBA')
-    original=clean_source(2)
-    polygons=[[(3,48),(8,43),(11,37),(15,44),(20,48),(15,53),(12,60),(8,53)],
-              [(72,29),(77,24),(79,16),(83,24),(89,29),(84,34),(80,42),(75,35)],
-              [(5,65),(11,62),(15,58),(20,59),(24,65),(31,64),(41,57),(36,68),(28,72),(32,75),(33,83),(27,85),(21,83),(17,79),(12,82),(8,77),(8,74),(5,71)]]
-    layers=[]
-    for index,points in enumerate(polygons):
-        mask=layer_mask(master.size,[[(x*4,y*4) for x,y in points]])
-        mask=mask.filter(ImageFilter.GaussianBlur(.5))
-        import cv2
-        raw=np.array(master);rgb=raw[:,:,:3].astype(float);gray=rgb.mean(axis=2)
-        region=np.array(mask)>128
-        # Extract cream/blue fill and its original dark ink. In particular,
-        # never carry the gray cat/tail pixels surrounding the accessory.
-        core=region&(raw[:,:,3]>80)&(((gray>175)&(rgb[:,:,0]+rgb[:,:,1]-2*rgb[:,:,2]>12)) if index<2 else (((gray>130)&(rgb[:,:,2]-rgb[:,:,0]>8)&(rgb[:,:,1]-rgb[:,:,0]>5))|((gray>190)&(rgb[:,:,0]-rgb[:,:,2]<15))))
-        count,labels,stats,centers=cv2.connectedComponentsWithStats(core.astype('uint8'))
-        if count>1:
-            cx,cy=[(11,48),(80,30),(18,70)][index]
-            distances=np.linalg.norm(centers[1:]-np.array([cx*4,cy*4]),axis=1)
-            chosen=1+int(np.argmin(distances));core=labels==chosen
-        distance=cv2.distanceTransform((~core).astype('uint8'),cv2.DIST_L2,5)
-        ink=region&(gray<115)&(distance<9)
-        if index<2:
-            tips=[[(11,38),(14,45),(20,48),(15,52),(12,59),(9,52),(4,49),(9,44)],
-                  [(79,17),(82,25),(89,30),(84,35),(80,43),(76,35),(72,31),(76,25)]][index]
-            tip_mask=np.array(layer_mask(master.size,[[(x*4,y*4) for x,y in tips]]))>0
-            ink|=tip_mask&(gray<135)&(raw[:,:,3]>5)
-        matte=(core|ink).astype('uint8')
-        matte=cv2.morphologyEx(matte,cv2.MORPH_CLOSE,np.ones((3,3),dtype='uint8'))
-        matte=cv2.GaussianBlur(matte.astype('float32'),(0,0),.55)
-        if index==2:
-            # The tapered gray air jet is part of the original puff, so retain
-            # its exact raster shading inside a tightly traced outer contour.
-            contour=[(22,66),(28,65),(34,62),(39,58),(38,63),(36,67),(31,70),(26,72),(22,74)]
-            jet=np.array(layer_mask(master.size,[[(x*4,y*4) for x,y in contour]]).filter(ImageFilter.GaussianBlur(.6)),dtype=float)/255
-            matte=np.maximum(matte,jet)
-        alpha=np.uint8(raw[:,:,3]*np.clip(matte,0,1))
-        layer=master.copy();layer.putalpha(Image.fromarray(alpha))
-        layer=layer.resize((560,560),Image.Resampling.LANCZOS)
-        canvas=Image.new('RGBA',size);canvas.alpha_composite(layer,(31,-15));layers.append(canvas)
+    points=[(5,65),(11,62),(15,58),(20,59),(24,65),(31,64),(41,57),(36,68),(28,72),(32,75),(33,83),(27,85),(21,83),(17,79),(12,82),(8,77),(8,74),(5,71)]
+    layers=[sparkle_frame(size,i) for i in (0,1)]
+    mask=layer_mask(master.size,[[(x*4,y*4) for x,y in points]])
+    mask=mask.filter(ImageFilter.GaussianBlur(.5))
+    import cv2
+    raw=np.array(master);rgb=raw[:,:,:3].astype(float);gray=rgb.mean(axis=2)
+    region=np.array(mask)>128
+    # Extract cream/blue fill and its original dark ink. In particular,
+    # never carry the gray cat/tail pixels surrounding the accessory.
+    core=region&(raw[:,:,3]>80)&((((gray>130)&(rgb[:,:,2]-rgb[:,:,0]>8)&(rgb[:,:,1]-rgb[:,:,0]>5))|((gray>190)&(rgb[:,:,0]-rgb[:,:,2]<15))))
+    count,labels,stats,centers=cv2.connectedComponentsWithStats(core.astype('uint8'))
+    if count>1:
+        cx,cy=(18,70)
+        distances=np.linalg.norm(centers[1:]-np.array([cx*4,cy*4]),axis=1)
+        chosen=1+int(np.argmin(distances));core=labels==chosen
+    distance=cv2.distanceTransform((~core).astype('uint8'),cv2.DIST_L2,5)
+    ink=region&(gray<115)&(distance<9)
+    matte=(core|ink).astype('uint8')
+    matte=cv2.morphologyEx(matte,cv2.MORPH_CLOSE,np.ones((3,3),dtype='uint8'))
+    matte=cv2.GaussianBlur(matte.astype('float32'),(0,0),.55)
+    # The tapered gray air jet is part of the original puff, so retain
+    # its exact raster shading inside a tightly traced outer contour.
+    contour=[(22,66),(28,65),(34,62),(39,58),(38,63),(36,67),(31,70),(26,72),(22,74)]
+    jet=np.array(layer_mask(master.size,[[(x*4,y*4) for x,y in contour]]).filter(ImageFilter.GaussianBlur(.6)),dtype=float)/255
+    matte=np.maximum(matte,jet)
+    alpha=np.uint8(raw[:,:,3]*np.clip(matte,0,1))
+    layer=master.copy();layer.putalpha(Image.fromarray(alpha))
+    layer=layer.resize((560,560),Image.Resampling.LANCZOS)
+    canvas=Image.new('RGBA',size);canvas.alpha_composite(layer,(31,-15));layers.append(canvas)
     return layers
 
 
@@ -159,11 +191,11 @@ def motion(n,t):
     elif n in (16,19):dx=.7*math.sin(2*t)
     return sx,sy,dx,dy,angle
 
-def encode(frames,path,loop=0,write_webp=True):
+def encode(frames,path,loop=0,write_webp=True,duration=80):
     # Desktop playback uses lossless RGBA WebP, avoiding GIF palette holes.
     if write_webp:
         frames[0].save(path.with_suffix('.webp'),save_all=True,append_images=frames[1:],
-            duration=[80]*len(frames),loop=loop,lossless=True,method=3)
+            duration=[duration]*len(frames),loop=loop,lossless=True,method=3)
     size=frames[0].size
     # Train one palette on small copies of every frame to keep GIF colors stable.
     sheet=Image.new('RGB',(160*8,120*math.ceil(len(frames)/8)),(235,229,227))
@@ -184,7 +216,7 @@ def encode(frames,path,loop=0,write_webp=True):
         a[a==255]=dark_index
         a[np.array(frame.getchannel('A'))<128]=255
         q=Image.fromarray(a);q.putpalette(pal);q.info['transparency']=255;encoded.append(q)
-    encoded[0].save(path,save_all=True,append_images=encoded[1:],duration=80,
+    encoded[0].save(path,save_all=True,append_images=encoded[1:],duration=duration,
         loop=loop,transparency=255,disposal=2,optimize=False)
 
 def neutral():

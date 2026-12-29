@@ -1,0 +1,9 @@
+VSVersionInfo(
+  ffi=FixedFileInfo(filevers=(2,0,3,0),prodvers=(2,0,0,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),
+  kids=[StringFileInfo([StringTable('080404B0',[
+    StringStruct('FileDescription','猫溶溶桌宠'),
+    StringStruct('FileVersion','2.0.3'),
+    StringStruct('OriginalFilename','猫溶溶.exe'),
+    StringStruct('ProductName','猫溶溶桌宠'),
+    StringStruct('ProductVersion','2.0')])]),
+    VarFileInfo([VarStruct('Translation',[2052,1200])])])

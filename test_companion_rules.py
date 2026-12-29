@@ -82,8 +82,8 @@ class RulesTests(unittest.TestCase):
         r=self.make(energy=0);r.button('sleep',0);self.settled(r,0)
         r.tick(29.99);self.assertEqual(r.state,5);r.tick(30);self.assertEqual(r.state,8)
         self.assertEqual(r.transition_clip,'05_to_08');self.settled(r,30);r.tick(60);self.assertEqual(r.energy,4)
-    def test_exhaustion_rests(self):
-        r=self.make(energy=1);self.enter(r,4);r.tick(3.08);self.assertEqual((r.state,r.energy),(26,0))
+    def test_exhaustion_sleeps(self):
+        r=self.make(energy=1);self.enter(r,4);r.tick(3.08);self.assertEqual((r.state,r.energy),(5,0))
         r.button('sleep',4);self.assertEqual(r.state,5)
     def test_click_affinity_pools_and_rewards(self):
         cases=[(19,11),(19,15),(20,4),(70,25),(71,21),(71,4),(71,12),(71,6)]
@@ -114,8 +114,39 @@ class RulesTests(unittest.TestCase):
         r=self.make();r.tick(4,moving=True,allow_auto=False)
         r.tick(40,allow_auto=False);self.assertEqual(r.energy,80)
         r.tick(46,moving=True,allow_auto=False);self.assertEqual(r.energy,79)
-    def test_zero_energy_manual_normal_is_still_rest(self):
-        r=self.make(energy=0);r.select(0,0);self.assertEqual(r.state,26)
+    def test_zero_energy_manual_normal_starts_sleep(self):
+        r=self.make(energy=0);r.select(0,0);self.assertEqual(r.state,5)
         r.select(5,1);self.assertEqual(r.state,5)
+
+    def test_recovery_pauses_for_care_then_wakes(self):
+        r=self.make(energy=0)
+        r.tick(0,pinned=True);self.settled(r)
+        self.assertEqual(r.state,5)
+        r.button('feed',14);self.settled(r,14)
+        self.assertEqual((r.state,r.hunger,r.affection,r.energy),(21,95,35,0))
+        r.tick(16,pinned=True);self.assertEqual(r.state,21)
+        r.tick(18,pinned=True);self.settled(r,18)
+        r.tick(19);self.assertEqual((r.state,r.energy),(5,1))
+        r.tick(34);self.assertEqual(r.state,8)
+        r.button('pat',35);self.settled(r,35)
+        self.assertEqual((r.state,r.energy,r.affection),(25,2,45))
+        r.tick(39);self.assertEqual(r.state,8)
+        r.tick(1507.9);self.assertEqual((r.state,r.energy),(8,99))
+        r.tick(1508,pinned=True);self.assertEqual((r.state,r.energy),(0,100))
+        r.tick(1509);self.assertEqual(r.state,0)
+    def test_repeat_care_and_last_point(self):
+        r=self.make(energy=1);r.button('feed',0)
+        self.assertEqual((r.state,r.energy),(21,0))
+        rev=r.revision;r.button('pat',1);r.settled(rev,21,2)
+        self.assertIsNone(r.deadline)
+        self.settled(r,2);r.tick(6);self.assertEqual(r.state,5)
+        r.left_click(7);self.assertEqual(r.state,25)
+        self.settled(r,8);r.tick(12);self.assertEqual(r.state,5)
+    def test_movement_exhaustion_and_quiet(self):
+        r=self.make(energy=1);r.tick(10,moving=True)
+        self.assertEqual((r.energy,r.state),(0,5))
+        r.set_quiet(True,11);r.tick(100);self.assertEqual(r.state,1)
+        r.set_quiet(False,101);self.assertEqual(r.state,5)
+        r.tick(116);self.assertEqual(r.energy,1)
 
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -2,15 +2,17 @@
 
 以毛绒果冻猫“猫溶溶”为形象的 Windows 离线互动桌宠。保留原图轮廓、配色和毛绒质感，支持 26 种表情、独立特效、尾巴动作和身体伸缩。
 
-首个发布版本为 **1.0**，后续优化继续在本仓库更新。
+当前版本为 **[2.0.3](https://github.com/Lillicotte/maorongrong-desktop-pet/releases/tag/v2.0.3)**。饱腹度降至 30 或以下时，点击饼干气泡即可投喂，饱腹 +20，亲密 +5。此版本还修复了眨眼白框，减小了爬行时的头部摆动，并加入拖拽拉伸和松手回弹。
+
+**2.0** 整合最新动作和花花修订。**1.7** 使用独立透明图层，修补烈火后景并增加循环喷气。**1.6** 为爬行和鼠标拖动加入方向性伸缩与回弹。**1.5** 增加独立火焰、泪水、彩虹和汗珠动画，优化哼歌和花花的细节。**1.4** 将爱心、谱线、音符等特效从身体网格中分离。**1.3** 为全部 26 个表情增加实时动作和独立飘落特效。**1.2** 增加自动酣睡、满精力醒来、睡眠互动和表情间的实时变形过渡。**1.1** 增加实时二维网格变形、跟随光标、抖耳、按压回弹和拖动惯性。在小屋设置中将实时动效调到 0% 可关闭额外的跟随和弹性动效。
 
 ![猫溶溶表情总览](素材总览.jpg)
 
 ## 下载与运行
 
-在本仓库的 **Releases** 页面下载 `猫溶溶-Windows便携版.zip`。解压后双击 `猫溶溶.exe`，保留旁边的 `_internal` 文件夹。无需安装 Python。
+在本仓库的 **Releases** 页面下载 `Maorongrong-v2.0.3-Windows.zip`。解压后双击 `猫溶溶.exe`，保留旁边的 `_internal` 文件夹。无需安装 Python。
 
-`猫溶溶-PNG与GIF.zip` 提供透明 PNG 和分享用 GIF。GitHub 自动生成的 Source code 压缩包包含项目源码和素材，不包含 Windows 程序。
+`Maorongrong-v2.0.3-PNG-GIF.zip` 提供透明 PNG 和 100 个动作 GIF。GitHub 自动生成的 Source code 压缩包包含项目源码和素材，不包含 Windows 程序。
 
 ## 功能
 
@@ -44,6 +46,10 @@ python scripts/regenerate.py
 
 ```powershell
 python test_companion_rules.py
+python scripts/test_layered_fx.py
+python scripts/test_expression_motion.py
+python scripts/test_live_rig.py
+python scripts/test_sleep_care.py
 python scripts/test_companion_ui.py
 python scripts/test_click_cycle.py
 python scripts/test_sleep_progression.py
@@ -52,7 +58,7 @@ python scripts/build.py
 python scripts/package.py
 ```
 
-`scripts/verify.py` 检查分享 GIF 时长等素材内容，执行前先运行素材生成以补全内部 GIF 副本。构建结果在 `dist/猫溶溶`。整合包通过 Release 分发，本地构建目录、诊断截图和缓存不进入 Git 历史。
+`scripts/verify.py` 检查分享 GIF 时长等素材内容，执行前先运行素材生成以补全内部 GIF 副本。构建结果在 `dist/2.0/猫溶溶`。整合包通过 Release 分发，本地构建目录、诊断截图和缓存不进入 Git 历史。
 
 ## 素材说明
 

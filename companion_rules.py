@@ -16,6 +16,9 @@ class CompanionRules:
         self.sleep_started_at=None;self.transition_clip=None
         self.last_interaction=now;self.next_auto=now+30
         self._last_tick=now;self._aff_elapsed=0.;self._hunger_elapsed=0.
+        self.recovering=False
+        self.resume_sleep=None
+        self._doze_elapsed=0.
         self._sleep_elapsed=0.;self._activity_elapsed=0.
         self._full_latched=False
         self.temporary=False;self.return_to=0;self.post_reaction=False;self.action_cost=0
@@ -42,7 +45,7 @@ class CompanionRules:
             self._sleep_elapsed+=elapsed
             gain=int(self._sleep_elapsed//15);self._sleep_elapsed%=15
             self.energy=min(100,self.energy+gain)
-        else:self._sleep_elapsed=0
+        elif self.resume_sleep is None:self._sleep_elapsed=0
         if moving or self.state==20:
             self._activity_elapsed+=elapsed
             loss=int(self._activity_elapsed//10);self._activity_elapsed%=10
@@ -55,6 +58,22 @@ class CompanionRules:
     def enter(self,n,now,*,temporary=None,return_to=0,post_reaction=False,action_cost=None,transition_clip=None):
         if self.quiet and n!=1:return False
         self._accrue(now)
+        if n not in (1,5,8) and self.energy==0 and not (n in (6,21,25) and return_to in (5,8)):
+            n=5
+            transition_clip=None
+            action_cost=0
+            post_reaction=False
+            temporary=False
+            return_to=0
+        if return_to in (5,8):
+            if self.state==5 and self.sleep_started_at is not None:
+                self._doze_elapsed=max(0,now-self.sleep_started_at)
+            self.resume_sleep=return_to
+        else:
+            if not (n==5 and self.resume_sleep==5):self._doze_elapsed=0.
+            self.resume_sleep=None
+            if n in (5,8) and self.energy==0:self.recovering=True
+            elif n not in (5,8,1):self.recovering=False
         self.state=n;self.revision+=1;self.entered_at=now
         self.stable_at=now if n==0 else None;self.deadline=None;self.sleep_started_at=None
         self.transition_clip=transition_clip
@@ -65,7 +84,13 @@ class CompanionRules:
             self.energy=max(0,self.energy-self.action_cost)
             self.action_cost=0
             if self.energy<=0:
-                self.state=26;self.temporary=False;self.post_reaction=False;self.return_to=0
+                self.recovering=True
+                if n in (6,21,25) and post_reaction:
+                    self.resume_sleep=self.return_to=5
+                    self.post_reaction=False
+                else:
+                    self.state=5;self.temporary=False;self.post_reaction=False;self.return_to=0
+                    self.transition_clip=None
         if n==0 and self.next_auto<=now:self.next_auto=now+30
         return True
 
@@ -74,7 +99,9 @@ class CompanionRules:
         self.stable_at=now
         if self.temporary:self.deadline=now+3.08
         elif n in TIMED_STATES:self.deadline=now+TIMED_STATES[n]
-        if n==5:self.sleep_started_at=now
+        if n==5:
+            self.sleep_started_at=now-self._doze_elapsed
+            self._doze_elapsed=0.
 
     def _party(self,now):
         full=min(self.affection,self.hunger,self.energy)>=100
@@ -92,16 +119,25 @@ class CompanionRules:
     def tick(self,now,*,moving=False,allow_auto=True,busy=False,pinned=False):
         self._accrue(now,moving)
         if self.quiet:return
-        if self.energy<=0 and not self.sleeping and self.state!=26 and not self.left_locked(now):
-            self.enter(26,now);return
+        # Sleep and its brief care actions must progress even with a pinned face.
+        if self.resume_sleep is not None:
+            if self.deadline is not None and now>=self.deadline:
+                if self.energy>=100:self._wake(now)
+                else:self.enter(self.resume_sleep,now)
+            return
+        if self.sleeping:
+            if self.energy>=100:
+                self._wake(now)
+            elif self.state==5 and self.sleep_started_at is not None and now-self.sleep_started_at>=30:
+                self.enter(8,now,transition_clip='05_to_08')
+            return
+        if self.energy<=0 and not self.left_locked(now):
+            self.enter(5,now);return
         if pinned:return
         if allow_auto and self._party(now):return
-        if self.state==5 and self.sleep_started_at is not None and now-self.sleep_started_at>=30:
-            self.enter(8,now,transition_clip='05_to_08');return
         if self.deadline is not None and now>=self.deadline:
             if self.temporary:
-                if self.energy<=0:self.enter(26,now)
-                elif self.post_reaction:self._reaction(now)
+                if self.post_reaction:self._reaction(now)
                 else:self.enter(self.return_to,now)
             else:self.enter({7:9,10:24,14:16,16:22,3:0,20:0}[self.state],now)
             return
@@ -112,12 +148,22 @@ class CompanionRules:
                 self.next_auto=now+30
                 self.enter(self.rng.choice(IDLE_ACTIONS),now)
 
+    def _wake(self,now):
+        self.note_interaction(now)
+        self._sleep_elapsed=0.
+        return self.enter(0,now)
+
+    def _care(self,target,now):
+        stage=self.resume_sleep or (self.state if self.sleeping else 5)
+        if not self.energy:self.recovering=True
+        return self.enter(target,now,return_to=stage,action_cost=0)
+
     def left_click(self,now):
         if self.quiet or self.left_locked(now):return False
         self.note_interaction(now);level=self.affection
         self.affection=min(100,self.affection+2)
+        if self.recovering or self.energy<=0:return self._care(25,now)
         if self._party(now):return True
-        if self.energy<=0:return self.enter(26,now)
         state=self.state
         if state==24:return self.enter(10,now)
         if state==10:return self.enter(self.rng.choice((4,11)),now)
@@ -133,15 +179,21 @@ class CompanionRules:
         if self.quiet or self.left_locked(now):return False
         self.note_interaction(now)
         if kind=='sleep':
+            if not self.energy:
+                if self.sleeping or self.resume_sleep:return False
+                return self.enter(5,now)
+            if self.recovering:return self._wake(now)
             if self.sleeping:return self.enter(25,now,post_reaction=True)
             if self._party(now):return True
             return self.enter(5,now)
+        if kind=='play' and (self.recovering or not self.energy):return False
         if kind=='pat':self.affection=min(100,self.affection+10);target=25;cost=1
-        elif kind=='feed':self.affection=min(100,self.affection+5);self.hunger=min(100,self.hunger+20);target=6;cost=1
+        elif kind=='feed':self.affection=min(100,self.affection+5);self.hunger=min(100,self.hunger+20);target=21;cost=1
         elif kind=='play':self.affection=min(100,self.affection+5);target=25;cost=5
         else:raise ValueError(kind)
+        if kind in ('feed','pat') and (self.sleeping or self.resume_sleep or self.energy<=0):
+            return self._care(target,now)
         if self._party(now):return True
-        if self.energy<=0:return self.enter(26,now)
         return self.enter(target,now,post_reaction=True,action_cost=cost)
 
     def emotion_box(self,now):
@@ -153,9 +205,11 @@ class CompanionRules:
     def select(self,n,now,from_box=False):
         if self.left_locked(now) and n!=1:return False
         self.note_interaction(now);self.quiet=n==1
-        if self.energy<=0 and n not in (1,5,8,26):n=26
+        if self.energy==0 and n not in (1,5,8):
+            if self.sleeping or self.resume_sleep:return False
+            n=5
         return self.enter(n,now,return_to=10 if from_box and n==19 else 0)
 
     def set_quiet(self,value,now):
         self.note_interaction(now);self.quiet=bool(value)
-        return self.enter(1 if value else 26 if self.energy<=0 else 0,now)
+        return self.enter(1 if value else 5 if not self.energy or (self.recovering and self.state==1) else 0,now)

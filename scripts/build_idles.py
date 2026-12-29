@@ -10,6 +10,28 @@ def normalized(im):
     canvas.alpha_composite(im.resize((560,391),Image.Resampling.LANCZOS),(40,59))
     return canvas
 
+def smile_ink():
+    """A continuous eyelid arc with softly rounded, tapered ends."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage,QPainter,QPainterPath,QColor
+    scale=8
+    mask=QImage(68*scale,57*scale,QImage.Format_ARGB32_Premultiplied)
+    mask.fill(Qt.transparent)
+    painter=QPainter(mask)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.scale(scale,scale)
+    curve=QPainterPath()
+    curve.moveTo(15.5,27.5)
+    curve.cubicTo(23.8,12.6,42.1,12.6,50.4,27.5)
+    curve.cubicTo(52.6,31.5,48.0,34.3,45.2,31.0)
+    curve.cubicTo(38.2,22.3,27.7,22.3,20.7,31.0)
+    curve.cubicTo(17.9,34.3,13.3,31.5,15.5,27.5)
+    curve.closeSubpath()
+    painter.fillPath(curve,QColor(77,52,48))
+    painter.end()
+    patch=mask.scaled(68,57,Qt.IgnoreAspectRatio,Qt.SmoothTransformation).convertToFormat(QImage.Format_RGBA8888)
+    return Image.frombytes('RGBA',(68,57),bytes(patch.constBits()))
+
 def smile():
     import cv2
     im=p.clean_source(25)
@@ -27,11 +49,12 @@ def smile():
     from reference_strokes import ink_patch
     ref=Image.open(p.ASSETS/'references'/'idle-smile.png').convert('RGB')
     scale=400/99
-    for box in [(29,42,46,56),(66,44,82,57),(43,51,71,63)]:
-        x1,y1,x2,y2=box
-        patch,_=ink_patch(ref,box,(round((x2-x1)*scale),round((y2-y1)*scale)),photographic=True)
-        im.alpha_composite(patch,(round(50+(x1-10)*scale),round(47+(y1-17)*291/72)))
-
+    # Use one ink mask on both sides. Preserve the reference's slight tilt.
+    eye=smile_ink()
+    im.alpha_composite(eye,(127,148))
+    im.alpha_composite(eye.transpose(Image.Transpose.FLIP_LEFT_RIGHT),(272,154))
+    mouth,_=ink_patch(ref,(43,51,71,63),(round(28*scale),round(12*scale)),photographic=True)
+    im.alpha_composite(mouth,(183,184))
     return im
 
 def tail_loop(base,k):
@@ -71,15 +94,7 @@ def main():
         if name in ('calm','curious'):p.encode(blink(source),folder/f'{name}_blink.gif')
         print('idle',name,flush=True)
     folder=p.ASSETS/'exits';folder.mkdir(exist_ok=True)
-    base=normalized(p.clean_source(26));frames=[]
-    for k in range(34):
-        t=k/33;e=p.smooth(t)
-        sx=1+.22*e;sy=1-.94*e
-        warped=base.resize((round(640*sx),max(1,round(480*sy))),Image.Resampling.BICUBIC)
-        warped.putalpha(warped.getchannel('A').point(lambda a:round(a*(1-p.smooth((t-.65)/.35)))))
-        canvas=Image.new('RGBA',base.size)
-        canvas.alpha_composite(warped,((640-warped.width)//2,round(441*(1-sy))))
-        frames.append(canvas)
-    p.encode(frames,folder/'melt.gif');print('exit melt',flush=True)
+    from exit_motion import export_melt
+    export_melt()
 
 if __name__=='__main__':main()
